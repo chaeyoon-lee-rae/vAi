@@ -62,7 +62,9 @@ class Graph:
         return x.view(x.shape[0], n, -1).transpose(0, 1)          # [S, n*d] -> [n, S, d]
 
     def rope(self, x, positions):
-        """Half-split rotation of slot d by positions[:, axis(d)] * freqs[d] (rope.comp, in fp32)."""
+        """Half-split rotation of slot d by positions[:, axis(d)] * freqs[d] (rope.comp, in fp32).
+
+        Grid2D: slot_axis is 1 (row) for d < 32 and 2 (column) after; positions are (0, row, column)."""
         half = self.Dh // 2
         axis = torch.tensor(self.cfg["layout"]["rope"]["slot_axis"], device=self.device)
         angle = positions[:, axis].float() * self.freqs                 # [S, half]

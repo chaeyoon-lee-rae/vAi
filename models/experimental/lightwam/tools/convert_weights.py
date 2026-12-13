@@ -17,10 +17,11 @@ What changes on the way, all in fp64/fp32 so the one rounding left is the loader
   LayerNorm   an affine LayerNorm whose only reader is one Linear folds into it the same way, leaving
               plain LayerNorm; the pooler's output_norm feeds another LayerNorm and keeps its affine
   RoPE        Wan turns adjacent pairs (2j, 2j+1) of each head, pairs 0-21 by frame, 22-42 by row,
-              43-63 by column. vAi's MRoPE turns (d, d + 64) and takes the axis of slot d from
-              rope_mixin.h's interleave (d % 3 == 1: row, d % 3 == 2: column, else frame, with 21
-              row and 21 column slots). The self-attention q / k rows and norm_q / norm_k weights are
-              reordered so Wan pair j lands in a slot of its own axis; rope.freqs lists the slots' angles.
+              43-63 by column. vAi's Grid2D turns (d, d + 64), slots 0-31 by the token's grid row and
+              32-63 by its column, with no positions buffer. Slots 0-20 take the row pairs, 32-52 the
+              column pairs, and 21-31 / 53-63 the frame pairs at frequency 0 (one frame, position 0:
+              Wan never turns them). The self-attention q / k rows and norm_q / norm_k weights are
+              reordered so Wan pair j lands in its slot; rope.freqs lists the slots' angles.
   Constants   the pooler's query projection, its softmax merge weights, and the action head's
               per-step table step_pos_proj(sinusoid(0..31)) are computed here.
   Unused      blocks 25-29 and Wan's video head (the action reads only blocks 8 / 16 / 24) are dropped,
@@ -112,44 +113,42 @@ def fold_output_scale(w, b, gate):
     return w * gate[:, None], b * gate
 
 
-def rope_axis_of(slot: int, section_h: int, section_w: int) -> int:
-    """ropeAxisOf() of vai/shaders/common/rope_mixin.h: 0 frame, 1 row, 2 column."""
-    if slot % 3 == 1 and slot < 3 * section_h:
-        return 1
-    if slot % 3 == 2 and slot < 3 * section_w:
-        return 2
-    return 0
-
-
 def rope_layout(head_dim: int, theta: float):
-    """Wan's pair for every vAi slot, the slot's angular frequency, and the head-dim permutation.
+    """Wan's pair for every vAi Grid2D slot, the slot's angular frequency, and the head-dim permutation.
 
     Wan (precompute_freqs_cis_3d): frame takes dim - 2 * (dim // 3) dims, row and column dim // 3 each,
-    pair i of an axis of d dims at theta^(-2i / d). Returns perm with new[k] = old[perm[k]] in a head.
+    pair i of an axis of d dims at theta^(-2i / d). vAi's Grid2D (rope_mixin.h ropeTurn) turns slot
+    s < half / 2 by the token's grid row and the rest by its column. The row half takes the 21 row
+    pairs then half the frame pairs, the column half the 21 column pairs then the other frame pairs;
+    the frame pairs get frequency 0, as at frame 0 they never turn. slot_axis is the grid axis the
+    slot reads (1 row, 2 column). Returns perm with new[k] = old[perm[k]] in a head.
     """
     half = head_dim // 2
     axis_dims = [head_dim - 2 * (head_dim // 3), head_dim // 3, head_dim // 3]   # 44, 42, 42
     axis_pairs = [d // 2 for d in axis_dims]                                      # 22, 21, 21
     starts = [0, axis_pairs[0], axis_pairs[0] + axis_pairs[1]]
-    section = (axis_pairs[1], axis_pairs[2])
-    queues = [list(range(starts[a], starts[a] + axis_pairs[a])) for a in range(3)]
+    frame = list(range(starts[0], starts[0] + axis_pairs[0]))
+    split = half // 2 - axis_pairs[1]                                             # frame pairs on the row half
+    assert 0 <= split <= len(frame) and half // 2 - axis_pairs[2] == len(frame) - split, \
+        "Wan's axis split does not fit Grid2D's two halves"
+
+    def freq(axis, pair):
+        return 1.0 / theta ** (2 * (pair - starts[axis]) / axis_dims[axis])
 
     slot_pair, slot_axis, freqs = [], [], []
-    for slot in range(half):
-        axis = rope_axis_of(slot, *section)
-        pair = queues[axis].pop(0)
-        i = pair - starts[axis]
-        slot_pair.append(pair)
-        slot_axis.append(axis)
-        freqs.append(1.0 / theta ** (2 * i / axis_dims[axis]))
-    assert all(not q for q in queues), "the vAi slots do not match Wan's axis split"
+    for grid_axis, own, frames in ((1, 1, frame[:split]), (2, 2, frame[split:])):
+        for pair in range(starts[own], starts[own] + axis_pairs[own]):
+            slot_pair.append(pair), slot_axis.append(grid_axis), freqs.append(freq(own, pair))
+        for pair in frames:
+            slot_pair.append(pair), slot_axis.append(grid_axis), freqs.append(0.0)
+    assert sorted(slot_pair) == list(range(half))
 
     perm = [0] * head_dim
     for slot, pair in enumerate(slot_pair):
         perm[slot] = 2 * pair             # real part
         perm[slot + half] = 2 * pair + 1  # imaginary part
     return {
-        "section_h": section[0], "section_w": section[1],
+        "pos_type": "grid2d", "tile_size": 1,
         "slot_pair": slot_pair, "slot_axis": slot_axis,
         "freqs": torch.tensor(freqs, dtype=torch.float64), "perm": perm,
     }
@@ -279,7 +278,7 @@ def convert(payload: dict, cfg: dict) -> tuple[dict[str, torch.Tensor], dict]:
         "num_blocks": num_blocks,
         "action_horizon": horizon,
         "token_grid": [1, 14, 28],
-        "rope": {k: rope[k] for k in ("section_h", "section_w", "slot_pair", "slot_axis")},
+        "rope": {**{k: rope[k] for k in ("pos_type", "tile_size", "slot_pair", "slot_axis")}, "grid_width": 28},
         "one_plus_scale_max": peaks,
     }
     return out, layout
@@ -309,8 +308,8 @@ def main():
                       "x += cross_attn.o(attn(rms(q) * norm_q, rms(k) * norm_k, v)), q of LN(x), k/v of the context; "
                       "x += ffn.2(gelu_tanh(ffn.0(LN(x)))). LN: no affine, eps 1e-6; RMSNorm over all 1536 dims, eps 1e-6"),
             "adapter": "x += up(gelu_tanh(down(LN(x)))), LN no affine eps 1e-6, after blocks listed in adapter_layers",
-            "rope": ("self-attention q, k only; slot d turns (d, d + 64) of each head by position[axis(d)] * freqs[d]; "
-                     "token n of the 14 x 28 grid is at (frame 0, row n // 28, column n % 28)"),
+            "rope": ("self-attention q, k only; vAi Grid2D, grid width 28, tile size 1: slot d turns (d, d + 64) of "
+                     "each head by freqs[d] times token n's row n // 28 (d < 32) or column n % 28 (d >= 32)"),
             "patch_embed": "Conv2d weight [1536, 16, 2, 2], stride 2, on latent [16, 28, 56]; tokens in (row, column) order",
             "context": "text [L, 4096] then proprio [1, 4096] = context.proprio(state); text_embedding.0 -> gelu_tanh -> .2",
             "head": ("per layer: K, V = pool.k / pool.v of LN(adapted) (no affine, eps 1e-5); attention of the "
