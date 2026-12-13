@@ -149,13 +149,16 @@ FP16 미리보기의 액션 오차(2.1e-3)는 이 기준보다 3–8배 작다.
 
 ### 도구 (`models/experimental/lightwam/tools/`)
 
-| 파일 | 역할 |
-|---|---|
-| `extract_libero_obs.py` | LeRobot 데이터셋에서 관측(이미지 2개, 상태, 작업 문장, 정답 액션 32개)을 npz로 추출 |
-| `dump_reference.py` | 원본을 FP32/BF16으로 실행해 단계별 중간값, 값 범위, 가중치 최대값 저장. 반복 실행·블록 25–29 제거 확인 옵션 |
-| `summarize_dumps.py` | FP32 대 BF16 단계별 오차, 값 범위, 정답 액션 비교를 한 번에 정리 |
-| `convert_weights.py` | 체크포인트 `.pt`에서 vAi용 FP32 safetensors(674개 텐서, 5.9GB)와 `config.json` 생성 |
-| `verify_converted.py` | 변환한 가중치만으로 forward를 다시 계산해 덤프와 비교. FP32/FP16, residual dtype 선택 |
+| 파일 | 역할 | 저장소 |
+|---|---|---|
+| `extract_libero_obs.py` | LeRobot 데이터셋에서 관측(이미지 2개, 상태, 작업 문장, 정답 액션 32개)을 npz로 추출 | 로컬만 |
+| `dump_reference.py` | 원본을 FP32/BF16으로 실행해 단계별 중간값, 값 범위, 가중치 최대값 저장. 반복 실행·블록 25–29 제거 확인 옵션 | 로컬만 |
+| `summarize_dumps.py` | FP32 대 BF16 단계별 오차, 값 범위, 정답 액션 비교를 한 번에 정리 | 로컬만 |
+| `convert_weights.py` | 체크포인트 `.pt`에서 vAi용 FP32 safetensors(674개 텐서, 5.9GB)와 `config.json` 생성 | 포함 |
+| `verify_converted.py` | 변환한 가중치만으로 forward를 다시 계산해 덤프와 비교. FP32/FP16, residual dtype 선택 | 포함 |
+| `check_vai_nodes.py` | vAi 노드(pooler MHA, RoPE, affine 없는 LN)를 GPU에서 단위 확인 | 포함 |
+
+정답지 만드는 스크립트 3개("로컬만")는 협업 정리 문서에 따라 PR에 넣지 않는다. 같은 경로에 두되 git 추적에서 뺐다. VAE 담당이 정답지를 다시 만들 때는 따로 전달한다.
 
 ## 실제 작업 흐름
 
