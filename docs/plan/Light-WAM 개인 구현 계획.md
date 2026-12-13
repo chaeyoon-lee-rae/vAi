@@ -166,10 +166,11 @@ vAi 변환은 PyTorch 모델을 뜯어 vAi 노드로 다시 조립하고, 숫자
 
 ### RoPE 구현 방식
 
-- vAi의 MRoPE는 반쪽 분할 회전이고 축을 interleaved로 배정한다(`vai/shaders/common/rope_mixin.h`). section을 h=21, w=21로 두면 t 22, h 21, w 21쌍으로 개수가 Wan과 같다.
+- **Grid2D 방식으로 정했다(12/13 확인).** vAi의 Grid2D는 반쪽 분할 회전에서 앞쪽 32쌍을 토큰의 행 위치로, 뒤쪽 32쌍을 열 위치로 돌린다. 앞쪽에 h 21쌍과 프레임 11쌍, 뒤쪽에 w 21쌍과 프레임 11쌍을 넣고, 프레임 쌍은 주파수를 0으로 둔다(프레임이 1개라 원본에서도 회전하지 않는다). 위치 버퍼가 필요 없고 `setGridWidth(28)`만 하면 된다. 실제 덤프의 q·k로 확인했다.
+- MRoPE(축 interleaved, section h=21, w=21)도 개수는 맞지만 토큰마다 (t, h, w) 위치 버퍼를 따로 만들어야 한다. `convert_weights.py`는 12/13에 Grid2D 배치로 바꿨다(`config.json`의 `layout.rope`: `pos_type: grid2d`, `grid_width: 28`). 다시 변환한 가중치로 관측 10개를 재검증해 FP32 5.2e-6, FP16 2.3e-3 이내를 확인했다.
 - 가중치 변환에서 self-attention의 q·k 출력 행과 `norm_q`·`norm_k` 가중치를 쌍 단위로 재배열해, 원본 쌍 j를 같은 축의 vAi 슬롯으로 옮긴다. 전체 차원 RMSNorm은 재배열해도 값이 같다.
-- `freqs` 슬롯을 재배열 순서대로 채운 Wan 주파수로 덮어쓴다. t=0이므로 t 축 쌍은 회전하지 않는다. 위치 버퍼에는 토큰마다 (0, h, w)를 넣는다.
-- 원본은 float64로 회전하고 vAi는 float32로 회전한다. 단위 테스트로 원본 `rope_apply`와 비교한다.
+- `freqs` 슬롯을 재배열 순서대로 채운 Wan 주파수로 덮어쓴다(프레임 쌍은 0).
+- 원본은 float64, vAi는 float32로 회전한다. 덤프의 `q_rope`·`k_rope`와 비교해 FP32 상대 오차 1.7e-6, FP16 4.5e-4를 확인했다.
 
 ### AdaLN 접어 넣기
 
@@ -205,7 +206,9 @@ vAi 변환은 PyTorch 모델을 뜯어 vAi 노드로 다시 조립하고, 숫자
 | 텍스트 캐시와 `encode_prompt` 일치 | 같은 문장으로 둘을 비교 | 12/13 |
 | 상태·액션 정규화 세부 | `normalizer.py`의 min/max 출력 범위, `delta_action_dim_mask` 적용 여부 | 12/14 주 초 |
 | latent 정규화 위치와 규격 | 정규화는 VAE 안에서 적용(확인됨). dtype, 축 순서는 VAE 담당과 합의(통합 계획 "논의 내용") | 12/13 |
-| pooler MHA head dim 192 | vAi `Attention`이 Dh 192를 지원하는지(scalar FA는 Dh ≤ 256) | 12/14 주 초 |
+| pooler MHA head dim 192 | NVIDIA에서 실행 확인. 8×192, query 16개 → key 392개, FP16 상대 오차 7.3e-4(`check_vai_nodes.py`) | 확인됨 |
+| RoPE 주파수 덮어쓰기 | 생성 뒤 `freqs` 슬롯에 넣으면 된다. Grid2D 방식으로 실제 덤프의 q·k에서 FP32 1.7e-6, Attention이 Q를 직접 돌릴 때도 같다 | 확인됨 |
+| affine 없는 LayerNorm | `scale`은 필수 슬롯이라 1로 채우고 `shift`는 생략한다. FP16 상대 오차 6.4e-4 | 확인됨 |
 
 **vAi 쪽 확인 결과**
 
@@ -232,7 +235,7 @@ vAi 변환은 PyTorch 모델을 뜯어 vAi 노드로 다시 조립하고, 숫자
 | Python | `.venv` (Python 3.10, torch 2.7.1+cu128, 원본 버전 고정). 기준 실행은 SDPA math 백엔드, TF32 끔 |
 | 관측·덤프 | `data/obs/libero_10`(관측 30개), `data/dumps/libero_10`(FP32·BF16 덤프 각 10개, `summary.json`, `verify_*.json`) |
 | 변환 가중치 | vAi 저장소의 `data/ckpts/lightwam/libero_10/`(`model.safetensors`, `config.json`). `.gitignore` 대상이다 |
-| vAi 빌드 | g++ 14, glslc 2024.4 이상 설치 필요(현재 gcc 13.3, glslc 2023.8) |
+| vAi 빌드 | **12/13 완료.** g++ 14.2(apt), Vulkan SDK 1.4.357.0(`~/vulkansdk`, glslc shaderc 2026.3). `CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`. `demo-mnist`가 NVIDIA(GPU 1)에서 문서의 기대값대로 나온다 |
 
 **VRAM 예상:** PyTorch FP32 기준 실행 약 9GB, FP32와 BF16 동시 약 13GB, vAi FP16 약 3–4GB. umT5-xxl은 FP32로 22.7GB라 함께 올릴 수 없지만 LIBERO는 캐시를 쓰므로 필요 없다.
 
@@ -277,6 +280,6 @@ vAi 변환은 PyTorch 모델을 뜯어 vAi 노드로 다시 조립하고, 숫자
 - ~~**FP16 오버플로:**~~ **해소(12/13).** 실제 관측 10개에서 최대값이 FP16 한계의 2.9% 이하이고, FP16 미리보기 오차도 허용 기준 안이다. residual까지 FP16으로 둔다. 1/17의 FP16 확인은 vAi 커널 차이로 생기는 문제를 찾는 용도로만 쓴다.
 - **기준 실행 재현성:** 이 GPU에서 PyTorch 기본 SDPA는 틀린 값을 낸다. 정답 데이터를 다시 만들거나 다른 장비에서 비교할 때도 math 백엔드와 TF32 끔을 지킨다. VAE 담당에게도 알린다.
 - **휴가 직후 작업 집중:** 액션 헤드와 어댑터를 12/14 주에 저장값으로 먼저 맞춰, 12/28 주에는 블록 복제와 연결만 남긴다.
-- **vAi 빌드 환경:** g++ 14와 glslc 2024.4가 없으면 12/14 주 vAi 작업을 시작할 수 없다. 12/13까지 설치한다.
+- ~~**vAi 빌드 환경:**~~ **해소(12/13).** 내 PC는 설치와 빌드 확인을 마쳤다. VAE 담당 PC는 따로 확인한다.
 - **텍스트 임베딩 사전 계산의 제약:** LIBERO 밖의 새 문장을 쓰려면 umT5(BF16 11.4GB)를 따로 돌려야 한다. 데모 범위를 정할 때 같이 정한다.
 - **체크포인트 공개 범위:** 코드 저장소는 MIT 라이선스다. 체크포인트 저장소에는 라이선스 표기가 없으므로, 변환한 가중치와 결과의 공개 여부는 1/20 전에 정한다. 코드와 변환 도구는 공개할 수 있다.

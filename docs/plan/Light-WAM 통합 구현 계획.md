@@ -110,10 +110,10 @@ LIBERO-10에서 작업마다 관측 1개, 모두 10개로 원본을 FP32와 BF16
 
 | 항목 | 현재 상태 | 차단 여부 |
 |---|---|---|
-| vAi 빌드 | g++ 13.3, glslc 2023.8뿐이다. 설치 후 기존 모델 하나를 NVIDIA로 실행해 본다 | **차단** |
-| pooler MHA head dim 192 | `Attention`에 Dh < 256용 FA 타일이 있다(`vai/nodes/attention.h` 563–569행). 실행 확인만 남았다 | 액션 헤드만 영향 |
-| RoPE 주파수 덮어쓰기 | `Rope`·`Attention`의 `freqs`는 생성자가 채우는 persistent 슬롯이다. 생성 뒤 덮어쓰면 되는지, `Config`에 옵션을 추가할지 확인한다 | DiT 블록만 영향 |
-| affine 없는 LayerNorm | `LayerNorm`에 `scale`·`shift` 슬롯이 있다. scale 1, shift 0으로 채울지, 생략할 수 있는지 확인한다 | 아님 |
+| vAi 빌드 | **12/13 완료.** g++ 14.2, Vulkan SDK 1.4.357.0 설치. 전체 빌드 성공, `demo-mnist`가 NVIDIA에서 기대값대로 나온다 | 해소 |
+| pooler MHA head dim 192 | **12/13 확인.** NVIDIA에서 실행, FP16 상대 오차 7.3e-4 | 해소 |
+| RoPE 주파수 덮어쓰기 | **12/13 확인.** 생성 뒤 `freqs` 슬롯에 넣으면 된다. Grid2D 방식(프레임 쌍 주파수 0)으로 위치 버퍼 없이 원본과 일치 | 해소 |
+| affine 없는 LayerNorm | **12/13 확인.** scale 1, shift 생략. FP16 상대 오차 6.4e-4 | 해소 |
 | 패치 임베딩 | `Convolution` 노드(kernel·stride 설정)로 2×2 stride 2를 처리하거나, 패치로 재배열한 뒤 `Linear`로 처리한다. 둘 중 하나를 고른다 | 아님 |
 | 입력 넣는 방법 | 개발 중에는 덤프 safetensors에서 `vae.latent`, `input.context_text`, `input.proprio`를 `vai::Checkpoint`로 바로 읽는다 | 아님 |
 | 텍스트 캐시와 `encode_prompt` 일치 | 미확인. umT5(BF16 11.4GB)를 돌려야 한다. LIBERO 입력은 양쪽 모두 캐시를 쓰므로 vAi 개발에는 영향이 없다 | 아님(데모 범위 정할 때) |
