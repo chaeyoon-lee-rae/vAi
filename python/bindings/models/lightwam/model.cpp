@@ -1,7 +1,9 @@
 #include "python/bindings/models/models.h"
+#include "models/experimental/lightwam/l1ziang-weights.h"
 #include "models/experimental/lightwam/policy-net.h"
 #include "models/experimental/lightwam/vae-net.h"
 #include <optional>
+#include <string>
 
 
 namespace pyvai {
@@ -43,6 +45,15 @@ void bindLightWAM(nb::module_& m)
                           nb::arg("device") = nb::none(),
                           "Light-WAM from the latent to the action chunk: inLatent [16, 28, 56], "
                           "inContext [128, 4096] and inState [1, 8] to outActions [1, 32, 7].");
+    policy.def(
+        "load_weights",
+        [](lightwam::PolicyNet& self, const std::string& dir) {
+            ensureDirExists("LightWAMPolicyNet.load_weights", dir);
+            nb::gil_scoped_release rel;   // parse + upload can take seconds
+            lightwam::l1ziang::loadWeights(self, vai::Checkpoint(dir));
+        },
+        nb::arg("dir"),
+        "Loads tools/convert_weights.py's output, e.g. data/ckpts/lightwam/l1ziang/libero_10.");
     declareBoundaries(policy, {"inLatent", "inContext", "inState"}, {"tapContext", "outActions"});
 }
 

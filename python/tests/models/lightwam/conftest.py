@@ -11,13 +11,13 @@ def _env_dir(name):
     return Path(value)
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def golden_dir():
     """The reference files: golden/<observation>/{vae,policy}.{fp32,bf16}.safetensors."""
     return _env_dir("LIGHTWAM_GOLDEN")
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def ckpt_dir():
     """The converted vAi weights."""
     return _env_dir("LIGHTWAM_CKPT")

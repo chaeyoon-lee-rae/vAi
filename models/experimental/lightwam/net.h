@@ -39,8 +39,8 @@ struct ModelConfig
 
 /////////////////////////////////////////////////////////////////////////////////////////
 // Net - the observation to an action chunk; built up stage by stage
-// Input: inText  [textLen, textDim]   the prompt's umT5 tokens
-//        inState [1, stateDim]        the normalised proprio
+// Input: inContext [textLen, textDim]   the prompt's umT5 tokens
+//        inState   [1, stateDim]        the normalised proprio
 // Output: outContext [contextLen, embedDim]
 /////////////////////////////////////////////////////////////////////////////////////////
 struct Net : public vai::NeuralNet
@@ -55,12 +55,29 @@ struct Net : public vai::NeuralNet
     , context({ .stateDim = modelCfg.stateDim, .textDim = modelCfg.textDim, .embedDim = modelCfg.embedDim })
     {
         // clang-format off
-        input("inText")  - "text"/context;
-        input("inState") - "state"/context;
+        input("inContext") - "text"/context;
+        input("inState")   - "state"/context;
         context - output("outContext");
         // clang-format on
+
+        selectDtypes<"base">();
     }
+
+    // One specialization per dtype name, "base" below; selectDtypes<Name>() picks it.
+    template <vai::FixedString Name>
+    void tuneDtypes(vai::DtypeTuner& tune) = delete;
 };
+
+
+// The constructor picks it: every Linear accumulates in fp32, as the FP16 preview
+// (tools/verify_converted.py) that set the error budget did. In fp16 the context alone
+// drifts three times as far from the reference (rel 1.9e-3 against 6.1e-4).
+template <>
+inline void Net::tuneDtypes<"base">(vai::DtypeTuner& tune)
+{
+    for (vai::node::Linear* lin : { &context.proprio, &context.embed1, &context.embed2 })
+        tune(lin->accDtype(), vai::Dtype::Fp32);
+}
 
 
 }   // namespace model::experimental::lightwam

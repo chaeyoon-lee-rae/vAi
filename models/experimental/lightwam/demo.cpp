@@ -76,8 +76,8 @@ int main(int argc, char** argv)
 
     // Same input twice: the second run replays the recorded commands and must match bit for bit.
     Tensor context, again;
-    net({ { "inText", text }, { "inState", state } }, { { "outContext", &context } });
-    net({ { "inText", text }, { "inState", state } }, { { "outContext", &again } });
+    net({ { "inContext", text }, { "inState", state } }, { { "outContext", &context } });
+    net({ { "inContext", text }, { "inState", state } }, { { "outContext", &again } });
 
     printf("\nLight-WAM vs the PyTorch FP32 dump (FP16 weights and activations)\n");
     // Each stage's limit is the original's own BF16-vs-FP32 drift there, worst of the 10 LIBERO-10

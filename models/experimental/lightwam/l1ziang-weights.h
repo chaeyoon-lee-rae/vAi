@@ -14,8 +14,10 @@
 #define EXPERIMENTAL_LIGHTWAM_L1ZIANG_WEIGHTS_H
 
 #include "net.h"
+#include "policy-net.h"
 #include "vai/engine/weights.h"
 #include <string>
+#include <vector>
 
 
 namespace model::experimental::lightwam::l1ziang {
@@ -26,13 +28,28 @@ inline void loadLinear(vai::node::Linear& lin, const vai::Checkpoint& ckpt, cons
     lin["bias"] = vai::Tensor(ckpt[key + ".bias"], dtype);
 }
 
+inline void loadContext(group::ContextEncoder& context, const vai::Checkpoint& ckpt, vai::Dtype dtype)
+{
+    loadLinear(context.proprio, ckpt, "context.proprio", dtype);
+    loadLinear(context.embed1, ckpt, "context.text_embedding.0", dtype);
+    loadLinear(context.embed2, ckpt, "context.text_embedding.2", dtype);
+}
+
 inline void loadWeights(Net& net, const vai::Checkpoint& ckpt)
 {
-    const vai::Dtype wDt = net.config().wDefaultDtype;
+    loadContext(net.context, ckpt, net.config().wDefaultDtype);
+}
 
-    loadLinear(net.context.proprio, ckpt, "context.proprio", wDt);
-    loadLinear(net.context.embed1, ckpt, "context.text_embedding.0", wDt);
-    loadLinear(net.context.embed2, ckpt, "context.text_embedding.2", wDt);
+// PolicyNet's stages as far as they are built; the placeholder head gets zeros until the
+// backbone and the action head replace it.
+inline void loadWeights(PolicyNet& net, const vai::Checkpoint& ckpt)
+{
+    const vai::Dtype wDt = net.config().wDefaultDtype;
+    loadContext(net.context, ckpt, wDt);
+
+    const uint32_t in = net.head.config_.inDim, out = net.head.config_.outDim;
+    net.head["weight"] = vai::Tensor({ out, in }, wDt).setFloats(std::vector<float>(size_t(out) * in, 0.0f));
+    net.head["bias"] = vai::Tensor({ out }, wDt).setFloats(std::vector<float>(out, 0.0f));
 }
 
 }   // namespace model::experimental::lightwam::l1ziang

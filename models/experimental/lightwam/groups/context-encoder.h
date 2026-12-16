@@ -37,7 +37,9 @@ struct ContextEncoder : public vai::NodeGroup
     : proprio({ .inDim = config.stateDim, .outDim = config.textDim })
     , tokens({ .axis = 0, .inputCount = 2 })
     , embed1({ .inDim = config.textDim, .outDim = config.embedDim, .actType = vai::ActType::GeluTanh })
-    , embed2({ .inDim = config.embedDim, .outDim = config.embedDim })
+    // TEMP: K in three splits. Unsplit, this shape (129 x 1536 -> 1536) crashes NVIDIA's shader
+    // compiler on SM 12.0 since the Linear changes after 4261cb8; remove once vAi fixes it.
+    , embed2({ .inDim = config.embedDim, .outDim = config.embedDim, .splitSize = 512 })
     {
         // clang-format off
         proprio - "in1"/tokens;

@@ -49,8 +49,24 @@ struct PolicyNet : public vai::NeuralNet
         context - output("tapContext");
         input("inLatent") - flatten - head - actions - output("outActions");
         // clang-format on
+
+        selectDtypes<"base">();
     }
+
+    // One specialization per dtype name, "base" below; selectDtypes<Name>() picks it.
+    template <vai::FixedString Name>
+    void tuneDtypes(vai::DtypeTuner& tune) = delete;
 };
+
+
+// As Net's: every Linear accumulates in fp32. In fp16 the context alone drifts three times
+// as far from the reference (rel 1.9e-3 against 6.1e-4).
+template <>
+inline void PolicyNet::tuneDtypes<"base">(vai::DtypeTuner& tune)
+{
+    for (vai::node::Linear* lin : { &context.proprio, &context.embed1, &context.embed2, &head })
+        tune(lin->accDtype(), vai::Dtype::Fp32);
+}
 
 
 }   // namespace model::experimental::lightwam
