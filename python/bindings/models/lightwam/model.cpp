@@ -62,7 +62,8 @@ void bindLightWAM(nb::module_& m)
                           "tapBlock09", "tapBlock10", "tapBlock11", "tapBlock12", "tapBlock13", "tapBlock14",
                           "tapBlock15", "tapBlock16", "tapAdapter16", "tapBlock17", "tapBlock18", "tapBlock19",
                           "tapBlock20", "tapBlock21", "tapBlock22", "tapBlock23", "tapBlock24", "tapAdapter24",
-                          "outActions"
+                          "tapPool0", "tapCompressed0", "tapPool1", "tapCompressed1", "tapPool2", "tapCompressed2",
+                          "tapFused", "tapTrunk", "outActions"
                       });
 }
 

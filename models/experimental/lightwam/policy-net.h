@@ -7,6 +7,7 @@
 #ifndef EXPERIMENTAL_LIGHTWAM_POLICY_NET_H
 #define EXPERIMENTAL_LIGHTWAM_POLICY_NET_H
 
+#include "groups/action-head.h"
 #include "groups/adapter.h"
 #include "groups/dit-block.h"
 #include "groups/patch-embed.h"
@@ -30,7 +31,9 @@ namespace model::experimental::lightwam {
 //         tapPatch          [numTokens, embedDim]
 //         tapBlock00 .. 24  [numTokens, embedDim]   each block's output
 //         tapAdapter08 / 16 / 24                    each adapter's output, the next block's input
-//         outActions        [1, actionHorizon, actionDim]   a placeholder until the head lands
+//         tapPool0 .. 2, tapCompressed0 .. 2  [1, embedDim], [1, layerDim]   the head's per-layer features
+//         tapFused, tapTrunk [1, trunkDim]
+//         outActions        [1, actionHorizon, actionDim]   normalized, ahead of the Net-side denormalization
 //
 // The context feeds every block's cross-attention. An adapter follows blocks 8, 16
 // and 24; the action head reads the three adapters' outputs.
@@ -43,10 +46,7 @@ struct PolicyNet : public vai::NeuralNet
     group::PatchEmbed patchEmbed;
     std::vector<group::DitBlock> blocks;
     std::vector<group::Adapter> adapters;   // after modelCfg.adapterAfter's blocks, in order
-
-    vai::node::Reshape flatten;   // placeholder head
-    vai::node::Linear head;
-    vai::node::Reshape actions;
+    group::ActionHead head;
 
     static group::DitConfig ditConfig(const ModelConfig& m)
     {
@@ -77,12 +77,17 @@ struct PolicyNet : public vai::NeuralNet
           .width = modelCfg.latentWidth(),
           .embedDim = modelCfg.embedDim,
       })
-    , flatten({ 1, -1 })
     , head({
-          .inDim = modelCfg.latentDim * modelCfg.latentHeight() * modelCfg.latentWidth(),
-          .outDim = modelCfg.actionHorizon * modelCfg.actionDim,
+          .embedDim = modelCfg.embedDim,
+          .numTokens = modelCfg.numTokens(),
+          .numQueries = modelCfg.poolQueries,
+          .poolHeads = modelCfg.poolHeads,
+          .layerDim = modelCfg.layerDim,
+          .trunkDim = modelCfg.trunkDim,
+          .numLayers = uint32_t(modelCfg.adapterAfter.size()),
+          .horizon = modelCfg.actionHorizon,
+          .actionDim = modelCfg.actionDim,
       })
-    , actions({ 1, int64_t(modelCfg.actionHorizon), int64_t(modelCfg.actionDim) })
     {
         // Built in place: a node's slots point back at it, so the vectors never grow past these.
         blocks.reserve(modelCfg.numBlocks);
@@ -113,11 +118,21 @@ struct PolicyNet : public vai::NeuralNet
             {
                 blocks[i] - adapters[next];
                 adapters[next] - output(twoDigits("tapAdapter", i));
+                adapters[next] - ("in" + std::to_string(next)) / head;
                 x = &adapters[next++].slot("out0");
             }
         }
 
-        input("inLatent") - flatten - head - actions - output("outActions");
+        for (size_t l = 0; l < head.layers.size(); ++l)
+        {
+            head.layers[l] / "pooled" - output("tapPool" + std::to_string(l));
+            head.layers[l] - output("tapCompressed" + std::to_string(l));
+        }
+        // clang-format off
+        head / "fused" - output("tapFused");
+        head / "trunk" - output("tapTrunk");
+        head - output("outActions");
+        // clang-format on
 
         for (auto& block : blocks)
             block.setGridWidth(modelCfg.gridWidth());
@@ -137,7 +152,7 @@ template <>
 inline void PolicyNet::tuneDtypes<"base">(vai::DtypeTuner& tune)
 {
     auto fp32 = [&tune](vai::node::Linear& lin) { tune(lin.accDtype(), vai::Dtype::Fp32); };
-    for (vai::node::Linear* lin : { &context.proprio, &context.embed1, &context.embed2, &patchEmbed.proj, &head })
+    for (vai::node::Linear* lin : { &context.proprio, &context.embed1, &context.embed2, &patchEmbed.proj })
         fp32(*lin);
     for (auto& b : blocks)
         for (vai::node::Linear* lin : { &b.selfAttn.q, &b.selfAttn.k, &b.selfAttn.v, &b.selfAttn.o, &b.crossAttn.q,
@@ -148,6 +163,11 @@ inline void PolicyNet::tuneDtypes<"base">(vai::DtypeTuner& tune)
         fp32(a.down);
         fp32(a.up);
     }
+    for (auto& l : head.layers)
+        for (vai::node::Linear* lin : { &l.k, &l.v, &l.merge, &l.o, &l.fc1, &l.fc2 })
+            fp32(*lin);
+    for (vai::node::Linear* lin : { &head.fusedProj, &head.trunkFc1, &head.trunkFc2, &head.out0, &head.out2 })
+        fp32(*lin);
 }
 
 

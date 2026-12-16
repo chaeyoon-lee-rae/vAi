@@ -77,8 +77,41 @@ inline void loadDitBlock(
     loadLinear(b.ffn2, ckpt, key + ".ffn.2", dtype);
 }
 
-// PolicyNet's stages as far as they are built; the placeholder head gets zeros until the
-// action head replaces it.
+inline void loadActionHead(group::ActionHead& head, const vai::Checkpoint& ckpt, uint32_t dim, vai::Dtype dtype)
+{
+    for (size_t l = 0; l < head.layers.size(); ++l)
+    {
+        auto& p = head.layers[l];
+        const std::string key = "head.layers." + std::to_string(l);
+        loadPlainNorm(p.tokenNorm, dim, dtype);
+        loadLinear(p.k, ckpt, key + ".pool.k", dtype);
+        loadLinear(p.v, ckpt, key + ".pool.v", dtype);
+        // The learned queries, projected: 0 * (any Q token rows) + query
+        p.queryConst["scale"] = vai::Tensor({ 1, dim }, dtype).setFloats(std::vector<float>(dim, 0.0f));
+        p.queryConst["shift"] = vai::Tensor(ckpt[key + ".pool.q"], dtype);
+        const vai::Tensor merge(ckpt[key + ".pool.merge"], dtype);
+        p.merge["weight"] = merge.reshape({ 1, uint32_t(merge.numElements()) });
+        loadLinear(p.o, ckpt, key + ".pool.o", dtype);
+        p.outNorm["scale"] = vai::Tensor(ckpt[key + ".pool.out_norm.weight"], dtype);
+        p.outNorm["shift"] = vai::Tensor(ckpt[key + ".pool.out_norm.bias"], dtype);
+        loadPlainNorm(p.compressNorm, dim, dtype);
+        loadLinear(p.fc1, ckpt, key + ".compress.fc1", dtype);
+        loadLinear(p.fc2, ckpt, key + ".compress.fc2", dtype);
+    }
+
+    const uint32_t fusedDim = head.fusedProj.config_.inDim, trunkDim = head.fusedProj.config_.outDim;
+    loadPlainNorm(head.fusedNorm, fusedDim, dtype);
+    loadLinear(head.fusedProj, ckpt, "head.fused_proj", dtype);
+    loadPlainNorm(head.trunkNorm, trunkDim, dtype);
+    loadLinear(head.trunkFc1, ckpt, "head.trunk.0.fc1", dtype);
+    loadLinear(head.trunkFc2, ckpt, "head.trunk.0.fc2", dtype);
+    head.addSteps["shift"] = vai::Tensor(ckpt["head.step_table"], dtype);   // step_pos_proj(sinusoid(0 .. T-1))
+    loadPlainNorm(head.outNorm, trunkDim, dtype);
+    loadLinear(head.out0, ckpt, "head.output.0", dtype);
+    loadLinear(head.out2, ckpt, "head.output.2", dtype);
+}
+
+// PolicyNet: the context, the backbone and the action head.
 inline void loadWeights(PolicyNet& net, const vai::Checkpoint& ckpt)
 {
     const vai::Dtype wDt = net.config().wDefaultDtype;
@@ -103,9 +136,7 @@ inline void loadWeights(PolicyNet& net, const vai::Checkpoint& ckpt)
         loadLinear(a.up, ckpt, key + ".up", wDt);
     }
 
-    const uint32_t in = net.head.config_.inDim, out = net.head.config_.outDim;
-    net.head["weight"] = vai::Tensor({ out, in }, wDt).setFloats(std::vector<float>(size_t(out) * in, 0.0f));
-    net.head["bias"] = vai::Tensor({ out }, wDt).setFloats(std::vector<float>(out, 0.0f));
+    loadActionHead(net.head, ckpt, m.embedDim, wDt);
 }
 
 }   // namespace model::experimental::lightwam::l1ziang

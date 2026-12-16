@@ -14,10 +14,12 @@ for _i in range(NUM_BLOCKS):
     TAPS.append(f"tapBlock{_i:02d}")
     if _i in ADAPTERS:
         TAPS.append(f"tapAdapter{_i:02d}")
+for _l in range(len(ADAPTERS)):
+    TAPS += [f"tapPool{_l}", f"tapCompressed{_l}"]
+TAPS += ["tapFused", "tapTrunk"]
 
-# PolicyNet's outputs that run real stages so far, in execution order; outActions joins
-# once the action head replaces the placeholder.
-BUILT = list(TAPS)
+# Every output, in execution order, against the reference.
+BUILT = [*TAPS, "outActions"]
 
 # Weights and activations in fp32: fp16 weights crash NVIDIA's shader compiler on SM 12.0 for
 # several of the model's Linear shapes since the Linear changes after 4261cb8.

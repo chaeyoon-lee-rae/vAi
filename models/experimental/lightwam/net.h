@@ -40,6 +40,12 @@ struct ModelConfig
     std::array<uint32_t, 3> adapterAfter = { 8, 16, 24 };   // blocks the adapters follow
     uint32_t adapterDim = 256;
 
+    // the state-fusion action head
+    uint32_t poolQueries = 16;
+    uint32_t poolHeads = 8;
+    uint32_t layerDim = 4608;
+    uint32_t trunkDim = 6144;
+
     static constexpr ModelConfig get(const char* variant) { return { .variant = variant }; }
 
     constexpr uint32_t contextLen() const { return textLen + 1; }   // the state rides as one more token
