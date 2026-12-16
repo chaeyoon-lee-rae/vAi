@@ -1,7 +1,7 @@
 """Run the vAi graph's arithmetic in PyTorch from the converted weights and compare it with a reference dump.
 
     ~/Documents/Light-WAM/.venv/bin/python models/experimental/lightwam/tools/verify_converted.py \
-        --weights data/ckpts/lightwam/libero_10 --dump dumps/ep000_f0000_fp32 [--dtype fp16 --residual fp32]
+        --weights data/ckpts/lightwam/l1ziang/libero_10 --dump dumps/ep000_f0000_fp32 [--dtype fp16 --residual fp32]
 
 The forward here reads nothing of the original model: only model.safetensors and config.json, and the
 dump's inputs (latent, text context, normalized state). It computes what the vAi graph will, in its

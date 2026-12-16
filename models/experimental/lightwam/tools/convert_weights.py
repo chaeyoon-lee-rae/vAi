@@ -2,7 +2,7 @@
 
     python models/experimental/lightwam/tools/convert_weights.py \
         --run-dir ~/Documents/Light-WAM/checkpoints/lightwam/lightwam_libero_10 \
-        --out data/ckpts/lightwam/libero_10
+        --out data/ckpts/lightwam/l1ziang/libero_10
 
 Reads only the run's config.yaml and checkpoints/weights/*.pt; the original code is not needed. The
 checkpoint carries every backbone weight (the frozen Wan2.1-T2V-1.3B ones rounded to bf16), so the

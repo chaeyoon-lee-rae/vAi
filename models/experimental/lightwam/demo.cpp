@@ -2,14 +2,14 @@
   Written by   hrchung
   Task         Light-WAM — runs the stages built so far on one reference dump's
                inputs and compares every output with the PyTorch FP32 values.
-  Assets       data/ckpts/lightwam/libero_10/model.safetensors
-                 from  tools/convert_weights.py (see official-weights.h)
+  Assets       data/ckpts/lightwam/l1ziang/libero_10/model.safetensors
+                 from  tools/convert_weights.py (see l1ziang-weights.h)
                <dump>/tensors.safetensors
-                 from  tools/dump_reference.py, one LIBERO observation run at FP32
+                 from  the original Light-WAM run at FP32 on one LIBERO observation
 =============================================================================*/
 
+#include "l1ziang-weights.h"
 #include "net.h"
-#include "official-weights.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -61,14 +61,14 @@ int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        printf("usage: %s <dump directory>   (a dump_reference.py FP32 run)\n", argv[0]);
+        printf("usage: %s <dump directory>   (a reference dump, FP32)\n", argv[0]);
         return 2;
     }
     const Checkpoint dump(argv[1]);
 
     constexpr auto modelCfg = lightwam::ModelConfig::get("libero_10");
     lightwam::Net net({ .wDefaultDtype = Dtype::Fp16, .oDefaultDtype = Dtype::Fp16 }, modelCfg);
-    loadWeights<"official">(net);
+    loadWeights<"l1ziang">(net);
 
     // The dump keeps the batch axis; the net takes one observation.
     Tensor text = Tensor(dump["input.context_text"], Dtype::Fp16).reshape({ modelCfg.textLen, modelCfg.textDim });
