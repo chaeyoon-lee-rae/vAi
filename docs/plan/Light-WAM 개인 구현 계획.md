@@ -194,7 +194,8 @@ vAi 변환은 PyTorch 모델을 뜯어 vAi 노드로 다시 조립하고, 숫자
 
 | 확인 항목 | 결과 / 확인 방법 | 상태 |
 |---|---|---|
-| 체크포인트 step 일치 | 덤프와 변환 가중치는 `step_080000.pt`, 협업 정리 문서는 `step_055000.pt`. 어느 쪽을 쓸지 정하고 sha256으로 확인한다. 다르면 정답 데이터를 다시 만든다 | 12/14 주 초 |
+| 체크포인트 step 일치 | `step_080000.pt`로 통일(12/16 VAE 담당 동의). VAE는 `Wan2.1_VAE.pth`를 써서 영향이 없다. 기존 덤프와 변환 가중치를 그대로 쓴다 | 확인됨 |
+| latent 규격 | `[16,28,56]` CHW, FP16, 정규화는 `VaeNet` 안. 정답지는 FP32(12/16 VAE 담당 동의) | 확인됨 |
 | 정답지 형식과 키 이름 | 협업 정리 문서는 `golden/<샘플>/policy.{fp32,bf16}.safetensors`, 키는 `in`·`tap`·`out`으로 시작. 지금 덤프는 `<관측>_fp32/tensors.safetensors`, 키는 `단계.세부`. 협업 문서 형식으로 맞추거나 변환한다. 경로는 `LIGHTWAM_GOLDEN`, `LIGHTWAM_CKPT` | 12/16 전 |
 | 실행되는 블록 수 | 30개 실행, 액션에는 0–24만 영향 | 확인됨 |
 | 어댑터·헤드 블록 번호 | 0부터, 블록 8·16·24 뒤 | 확인됨 |
@@ -239,7 +240,8 @@ vAi 변환은 PyTorch 모델을 뜯어 vAi 노드로 다시 조립하고, 숫자
 |---|---|
 | 장비 | RTX 5090 Laptop 24GB, RAM 62GB, 16코어, 여유 디스크 약 960GB |
 | 원본 코드 | `~/Documents/Light-WAM` (MIT 라이선스) |
-| 원본 가중치 | `checkpoints/Wan-AI/Wan2.1-T2V-1.3B`(DiT, VAE, tokenizer), `checkpoints/lightwam/lightwam_libero_10`(체크포인트 `step_080000.pt`, `config.yaml`, `dataset_stats.json`). 협업 정리 문서는 `step_055000.pt` 기준이라 VAE 담당과 맞춰야 한다 |
+| 원본 가중치 | `checkpoints/Wan-AI/Wan2.1-T2V-1.3B`(DiT, VAE, tokenizer), `checkpoints/lightwam/lightwam_libero_10`(체크포인트 `step_080000.pt`, `config.yaml`, `dataset_stats.json`). VAE 담당과 이 step으로 통일했다(12/16) |
+| VAE 정답지 | `~/Documents/Light-WAM/data/golden/libero_10/`(관측 10개, `vae.{fp32,bf16}.safetensors`, `README.md`, `SHA256SUMS`), 공유용 zip은 `data/golden/lightwam_vae_golden_libero_10.zip`(13MB). 기준 덤프에서 `input.image`·`vae.latent`만 뽑았다 |
 | 텍스트 캐시 | `data/text_embeds_cache` (LIBERO) |
 | Python | `.venv` (Python 3.10, torch 2.7.1+cu128, 원본 버전 고정). 기준 실행은 SDPA math 백엔드, TF32 끔 |
 | 관측·덤프 | `data/obs/libero_10`(관측 30개), `data/dumps/libero_10`(FP32·BF16 덤프 각 10개, `summary.json`, `verify_*.json`) |
