@@ -6,21 +6,33 @@ import pytest
 import pyvai
 from tap_check import check_taps, load_reference
 
-# PolicyNet's outputs that run real stages so far, in execution order; outActions joins
-# once the backbone and the action head replace the placeholder.
-BUILT = ["tapContext"]
+NUM_BLOCKS = 25
+ADAPTERS = (8, 16, 24)
 INPUTS = ("inLatent", "inContext", "inState")
+TAPS = ["tapContext", "tapPatch"]
+for _i in range(NUM_BLOCKS):
+    TAPS.append(f"tapBlock{_i:02d}")
+    if _i in ADAPTERS:
+        TAPS.append(f"tapAdapter{_i:02d}")
+
+# PolicyNet's outputs that run real stages so far, in execution order; outActions joins
+# once the action head replaces the placeholder.
+BUILT = list(TAPS)
+
+# Weights and activations in fp32: fp16 weights crash NVIDIA's shader compiler on SM 12.0 for
+# several of the model's Linear shapes since the Linear changes after 4261cb8.
+DTYPE = pyvai.Dtype.F32
 
 
 def test_policy_net_builds():
     cls = pyvai._pyvai.LightWAMPolicyNet
-    assert cls._pyvai_io == (("inLatent", "inContext", "inState"), ("tapContext", "outActions"))
+    assert cls._pyvai_io == (INPUTS, (*TAPS, "outActions"))
     cls()
 
 
 @pytest.fixture(scope="module")
 def policy(ckpt_dir):
-    net = pyvai._pyvai.LightWAMPolicyNet()
+    net = pyvai._pyvai.LightWAMPolicyNet(w_default_dtype=DTYPE, o_default_dtype=DTYPE)
     net.load_weights(str(ckpt_dir))
     return net
 
@@ -38,7 +50,7 @@ def _limits(golden_dir):
 
 
 def _run(net, want):
-    inputs = {name: pyvai.Tensor.from_numpy(want[name].astype(np.float32), pyvai.Dtype.F16) for name in INPUTS}
+    inputs = {name: pyvai.Tensor.from_numpy(want[name].astype(np.float32), DTYPE) for name in INPUTS}
     return net(**inputs)
 
 

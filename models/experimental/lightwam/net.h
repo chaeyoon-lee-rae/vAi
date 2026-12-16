@@ -8,6 +8,7 @@
 #define EXPERIMENTAL_LIGHTWAM_NET_H
 
 #include "groups/context-encoder.h"
+#include <array>
 
 
 namespace model::experimental::lightwam {
@@ -29,11 +30,24 @@ struct ModelConfig
     uint32_t actionHorizon = 32;
     uint32_t actionDim = 7;
 
+    // Wan2.1-T2V-1.3B's DiT: blocks 0-24 only, the action reads nothing past the last adapter
+    uint32_t numBlocks = 25;
+    uint32_t numHeads = 12;
+    uint32_t headDim = 128;
+    uint32_t ffnDim = 8960;
+    float ditEps = 1e-6f;
+    float ropeTheta = 10000.0f;   // the loader overwrites the freqs with the converter's layout
+    std::array<uint32_t, 3> adapterAfter = { 8, 16, 24 };   // blocks the adapters follow
+    uint32_t adapterDim = 256;
+
     static constexpr ModelConfig get(const char* variant) { return { .variant = variant }; }
 
     constexpr uint32_t contextLen() const { return textLen + 1; }   // the state rides as one more token
     constexpr uint32_t latentHeight() const { return imageHeight / 8; }
     constexpr uint32_t latentWidth() const { return imageWidth / 8; }
+    constexpr uint32_t gridHeight() const { return latentHeight() / 2; }   // 2 x 2 patches
+    constexpr uint32_t gridWidth() const { return latentWidth() / 2; }
+    constexpr uint32_t numTokens() const { return gridHeight() * gridWidth(); }
 };
 
 

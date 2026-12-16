@@ -54,7 +54,16 @@ void bindLightWAM(nb::module_& m)
         },
         nb::arg("dir"),
         "Loads tools/convert_weights.py's output, e.g. data/ckpts/lightwam/l1ziang/libero_10.");
-    declareBoundaries(policy, {"inLatent", "inContext", "inState"}, {"tapContext", "outActions"});
+    declareBoundaries(policy,
+                      {"inLatent", "inContext", "inState"},
+                      {
+                          "tapContext", "tapPatch", "tapBlock00", "tapBlock01", "tapBlock02", "tapBlock03",
+                          "tapBlock04", "tapBlock05", "tapBlock06", "tapBlock07", "tapBlock08", "tapAdapter08",
+                          "tapBlock09", "tapBlock10", "tapBlock11", "tapBlock12", "tapBlock13", "tapBlock14",
+                          "tapBlock15", "tapBlock16", "tapAdapter16", "tapBlock17", "tapBlock18", "tapBlock19",
+                          "tapBlock20", "tapBlock21", "tapBlock22", "tapBlock23", "tapBlock24", "tapAdapter24",
+                          "outActions"
+                      });
 }
 
 }   // namespace pyvai
