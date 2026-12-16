@@ -58,6 +58,7 @@ void bindPaliGemma(nb::module_&);
 void bindPi0(nb::module_&);
 void bindPi05(nb::module_&);
 void bindYOLOX(nb::module_&);
+void bindLightWAM(nb::module_&);
 
 }   // namespace pyvai
 

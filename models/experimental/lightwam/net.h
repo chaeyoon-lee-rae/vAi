@@ -18,15 +18,22 @@ namespace model::experimental::lightwam {
 /////////////////////////////////////////////////////////////////////////////////////////
 struct ModelConfig
 {
-    const char* variant;            // checkpoint folder under data/ckpts/lightwam/
+    const char* variant;            // checkpoint folder under data/ckpts/lightwam/l1ziang/
     uint32_t embedDim = 1536;       // the DiT's width
     uint32_t textDim = 4096;        // umT5-XXL's width
     uint32_t textLen = 128;         // umT5 tokens, zero-padded
     uint32_t stateDim = 8;          // eef position, axis-angle, two gripper joints
+    uint32_t imageHeight = 224;
+    uint32_t imageWidth = 448;
+    uint32_t latentDim = 16;
+    uint32_t actionHorizon = 32;
+    uint32_t actionDim = 7;
 
     static constexpr ModelConfig get(const char* variant) { return { .variant = variant }; }
 
     constexpr uint32_t contextLen() const { return textLen + 1; }   // the state rides as one more token
+    constexpr uint32_t latentHeight() const { return imageHeight / 8; }
+    constexpr uint32_t latentWidth() const { return imageWidth / 8; }
 };
 
 

@@ -17,6 +17,7 @@ void bindModels(nb::module_& m)
     bindPi0(m);
     bindPi05(m);
     bindYOLOX(m);
+    bindLightWAM(m);
 
     // A model's own nodes (models/<model>/nodes/), one submodule per model that
     // registers any (PYVAI_MODEL_NODE_BINDING). Private: python/tests checks
