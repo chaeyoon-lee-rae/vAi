@@ -151,4 +151,12 @@ inline void loadWeights<"l1ziang", model::experimental::lightwam::Net>(model::ex
     model::experimental::lightwam::l1ziang::loadWeights(net, vai::Checkpoint(dir));
 }
 
+template <>
+inline void loadWeights<"l1ziang", model::experimental::lightwam::PolicyNet>(
+    model::experimental::lightwam::PolicyNet& net)
+{
+    const std::string dir = std::string(VAI_DATA_DIR "/ckpts/lightwam/l1ziang/") + net.modelCfg.variant;
+    model::experimental::lightwam::l1ziang::loadWeights(net, vai::Checkpoint(dir));
+}
+
 #endif   // EXPERIMENTAL_LIGHTWAM_L1ZIANG_WEIGHTS_H
