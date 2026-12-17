@@ -166,8 +166,10 @@ inline void PolicyNet::tuneDtypes<"base">(vai::DtypeTuner& tune)
     for (auto& l : head.layers)
         for (vai::node::Linear* lin : { &l.k, &l.v, &l.merge, &l.o, &l.fc1, &l.fc2 })
             fp32(*lin);
-    for (vai::node::Linear* lin : { &head.fusedProj, &head.trunkFc1, &head.trunkFc2, &head.out0, &head.out2 })
+    for (vai::node::Linear* lin : { &head.fusedProj, &head.trunkFc1, &head.trunkFc2, &head.out0 })
         fp32(*lin);
+    for (auto& lin : head.out2)
+        fp32(lin);
 }
 
 

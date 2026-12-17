@@ -108,7 +108,8 @@ inline void loadActionHead(group::ActionHead& head, const vai::Checkpoint& ckpt,
     head.addSteps["shift"] = vai::Tensor(ckpt["head.step_table"], dtype);   // step_pos_proj(sinusoid(0 .. T-1))
     loadPlainNorm(head.outNorm, trunkDim, dtype);
     loadLinear(head.out0, ckpt, "head.output.0", dtype);
-    loadLinear(head.out2, ckpt, "head.output.2", dtype);
+    for (auto& out2 : head.out2)   // the same Linear, slabRows steps each
+        loadLinear(out2, ckpt, "head.output.2", dtype);
 }
 
 // PolicyNet: the context, the backbone and the action head.

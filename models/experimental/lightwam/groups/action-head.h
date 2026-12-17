@@ -108,6 +108,11 @@ struct LayerPooler : public vai::NodeGroup
 // h     = trunk(fused_proj(LN([layer_0 ; layer_1 ; layer_2])))
 // steps = h + step_table                        [horizon, trunkDim], a constant table
 // out0  = output.2(gelu_tanh(output.0(LN(steps))))
+//
+// output.2 runs on slabRows steps at a time. Its gripper row sums 6144 terms that cancel
+// to about a twelfth of their magnitude, so fp16 operands leave errors of 1e-3 in it; the
+// slab kernel that takes Linears of up to 8 rows reads fp32 operands as fp32, where the
+// tile kernels (NVIDIA's coopmat ones) stage them in fp16.
 /////////////////////////////////////////////////////////////////////////////////////////
 struct ActionHead : public vai::NodeGroup
 {
@@ -123,8 +128,12 @@ struct ActionHead : public vai::NodeGroup
     vai::node::EleAffine addSteps;     // + step_table
     vai::node::LayerNorm outNorm;
     vai::node::Linear out0;            // gelu_tanh
-    vai::node::Linear out2;            // -> [horizon, actionDim]
+    std::vector<vai::node::Slice> stepRows;   // -> [slabRows, trunkDim] each
+    std::vector<vai::node::Linear> out2;      // -> [slabRows, actionDim] each, one weight
+    vai::node::Concat steps;           // -> [horizon, actionDim]
     vai::node::Reshape actions;        // -> [1, horizon, actionDim]
+
+    static constexpr uint32_t slabRows = 8;   // Linear's slab kernel takes up to 8 rows
 
     ActionHead(const ActionHeadConfig& c)
     : features({ .axis = -1, .inputCount = c.numLayers })
@@ -136,7 +145,7 @@ struct ActionHead : public vai::NodeGroup
     , repeat({ .axis = 0, .inputCount = c.horizon })
     , outNorm({ .eps = c.eps })
     , out0({ .inDim = c.trunkDim, .outDim = c.trunkDim, .actType = vai::ActType::GeluTanh })
-    , out2({ .inDim = c.trunkDim, .outDim = c.actionDim })
+    , steps({ .axis = 0, .inputCount = c.horizon / slabRows })
     , actions({ 1, int64_t(c.horizon), int64_t(c.actionDim) })
     {
         layers.reserve(c.numLayers);   // built in place: the slots point back at them
@@ -153,8 +162,19 @@ struct ActionHead : public vai::NodeGroup
         for (uint32_t s = 0; s < c.horizon; ++s)
             trunkFc2 - ("in" + std::to_string(s)) / repeat;
         // clang-format off
-        repeat - addSteps - outNorm - out0 - out2 - actions;
+        repeat - addSteps - outNorm - out0;
         // clang-format on
+        VAI_ASSERT(c.horizon % slabRows == 0);
+        const uint32_t chunks = c.horizon / slabRows;
+        stepRows.reserve(chunks);
+        out2.reserve(chunks);
+        for (uint32_t i = 0; i < chunks; ++i)
+        {
+            stepRows.emplace_back(vai::node::Slice::Config{ .axis = 0, .start = int64_t(i) * slabRows, .count = slabRows });
+            out2.emplace_back(vai::node::Linear::Config{ .inDim = c.trunkDim, .outDim = c.actionDim });
+            out0 - stepRows[i] - out2[i] - ("in" + std::to_string(i)) / steps;
+        }
+        steps - actions;
 
         for (uint32_t l = 0; l < c.numLayers; ++l)
             defineSlot("in" + std::to_string(l), layers[l].slot("in0"));
