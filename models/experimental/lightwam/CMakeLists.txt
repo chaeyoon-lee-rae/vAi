@@ -6,3 +6,5 @@ project(demo-lightwam)
 add_executable(${PROJECT_NAME}
     demo.cpp
 )
+
+add_dependencies(${PROJECT_NAME} experimental-lightwam-shaders)

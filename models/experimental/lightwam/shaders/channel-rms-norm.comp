@@ -1,0 +1,60 @@
+/*=============================================================================
+ channel-rms-norm.comp: RMS normalization over the channels of a CHW feature map
+     O[c, p] = activation(I[c, p] * rsqrt(mean over c of I[c, p]^2 + eps) * scale[c])
+
+ - O (dtypeO), I (dtypeI) and scale (dtypeW) are fp32 or fp16, accessed through
+   same-binding buffer aliases. The sum of squares is always fp32.
+ - A thread owns one position p = (h, w) of one sample and walks its C channels
+   twice, HW elements apart: once for the sum, once to write. Neighbouring
+   threads read neighbouring elements. Four positions a thread, loaded as a vec4,
+   gained 10% at 224x448 and cost 2x at 28x56, where the threads run short (RTX 2060).
+
+ Dispatch (host): samples * HW threads, workgroups past the x limit folded into
+ (x, y).
+=============================================================================*/
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_16bit_storage : require
+#include "common/activation.h"
+
+layout(local_size_x = 64) in;
+
+layout(constant_id = SPEC_ID_DTYPE_O) const uint dtypeO = 0u;   // O (output) dtype
+layout(constant_id = SPEC_ID_DTYPE_I) const uint dtypeI = 0u;   // I (input) dtype
+layout(constant_id = SPEC_ID_DTYPE_W) const uint dtypeW = 0u;   // scale dtype
+
+layout(set = 0, binding = 0) restrict writeonly buffer O_BUF_F32 { float bO_f32[]; };
+layout(set = 0, binding = 0) restrict writeonly buffer O_BUF_F16 { float16_t bO_f16[]; };
+layout(set = 0, binding = 1) restrict readonly buffer I_BUF_F32 { float bI_f32[]; };
+layout(set = 0, binding = 1) restrict readonly buffer I_BUF_F16 { float16_t bI_f16[]; };
+layout(set = 0, binding = 2) restrict readonly buffer SCALE_BUF_F32 { float bScale_f32[]; };
+layout(set = 0, binding = 2) restrict readonly buffer SCALE_BUF_F16 { float16_t bScale_f16[]; };
+
+layout(push_constant) uniform PushConstants {
+    uint threads;   // samples * HW
+    uint C;
+    uint HW;
+    float eps;
+};
+
+float readI(uint i)          { return (dtypeI == DTYPE_F32) ? bI_f32[i] : float(bI_f16[i]); }
+float readScale(uint c)      { return (dtypeW == DTYPE_F32) ? bScale_f32[c] : float(bScale_f16[c]); }
+void writeO(uint i, float v) { if (dtypeO == DTYPE_F32) bO_f32[i] = v; else bO_f16[i] = float16_t(v); }
+
+void main()
+{
+    const uint t = gl_GlobalInvocationID.y * (gl_NumWorkGroups.x * gl_WorkGroupSize.x) + gl_GlobalInvocationID.x;
+    if (t >= threads) return;
+
+    const uint first = (t / HW) * C * HW + t % HW;   // the position's element in channel 0
+
+    float sumSq = 0.0;
+    for (uint c = 0u; c < C; ++c)
+    {
+        const float x = readI(first + c * HW);
+        sumSq += x * x;
+    }
+    const float invRms = inversesqrt(sumSq / float(C) + eps);
+    for (uint c = 0u; c < C; ++c)
+        writeO(first + c * HW, applyActivation(readI(first + c * HW) * invRms * readScale(c)));
+}
