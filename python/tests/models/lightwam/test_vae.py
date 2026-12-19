@@ -136,16 +136,19 @@ def _observations(golden_dir):
 @pytest.mark.parametrize("dtype", ["F32", "F16"])
 def test_vae_net_matches_the_reference(golden_dir, ckpt_dir, dtype):
     observations = _observations(golden_dir)
+    # A shared reference holds the input and the latent alone; a local dump has the taps too.
+    taps = [name for name in TAPS if all(name in fp32 for fp32, _ in observations.values())]
+    assert "outLatent" in taps
     if dtype == "F32":
         # A device with cooperative matrices still multiplies fp16 operands.
-        limits = dict.fromkeys(TAPS, 1e-3)
+        limits = dict.fromkeys(taps, 1e-3)
     else:
         # The original runs in bf16: its own drift from fp32, the worst of the observations.
         limits = {
             name: max(
                 measure(bf16[name], fp32[name])["rel"] for fp32, bf16 in observations.values()
             )
-            for name in TAPS
+            for name in taps
         }
 
     dtype = getattr(pyvai.Dtype, dtype)
@@ -160,7 +163,7 @@ def test_vae_net_matches_the_reference(golden_dir, ckpt_dir, dtype):
     for name, (fp32, _) in observations.items():
         print(f"\n{name}")
         first[name] = forward(fp32["inImage"])
-        check_taps(first[name], fp32, TAPS, limits)
+        check_taps(first[name], fp32, taps, limits)
 
     # Nothing carries over from one image to the next.
     for name, (fp32, _) in observations.items():
