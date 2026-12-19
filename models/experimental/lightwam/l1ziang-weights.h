@@ -35,11 +35,6 @@ inline void loadContext(group::ContextEncoder& context, const vai::Checkpoint& c
     loadLinear(context.embed2, ckpt, "context.text_embedding.2", dtype);
 }
 
-inline void loadWeights(Net& net, const vai::Checkpoint& ckpt)
-{
-    loadContext(net.context, ckpt, net.config().wDefaultDtype);
-}
-
 // The converter folded every LayerNorm's affine into the Linear after it: scale 1, no shift.
 inline void loadPlainNorm(vai::node::LayerNorm& norm, uint32_t dim, vai::Dtype dtype)
 {
@@ -112,8 +107,9 @@ inline void loadActionHead(group::ActionHead& head, const vai::Checkpoint& ckpt,
         loadLinear(out2, ckpt, "head.output.2", dtype);
 }
 
-// PolicyNet: the context, the backbone and the action head.
-inline void loadWeights(PolicyNet& net, const vai::Checkpoint& ckpt)
+// The context, the backbone and the action head: Net and PolicyNet name them alike.
+template <typename Policy>
+inline void loadPolicy(Policy& net, const vai::Checkpoint& ckpt)
 {
     const vai::Dtype wDt = net.config().wDefaultDtype;
     const ModelConfig& m = net.modelCfg;
@@ -139,6 +135,11 @@ inline void loadWeights(PolicyNet& net, const vai::Checkpoint& ckpt)
 
     loadActionHead(net.head, ckpt, m.embedDim, wDt);
 }
+
+// Net: all but the VAE, which reads Wan's checkpoint (wan-weights.h).
+inline void loadWeights(Net& net, const vai::Checkpoint& ckpt) { loadPolicy(net, ckpt); }
+
+inline void loadWeights(PolicyNet& net, const vai::Checkpoint& ckpt) { loadPolicy(net, ckpt); }
 
 }   // namespace model::experimental::lightwam::l1ziang
 

@@ -1,5 +1,6 @@
 #include "python/bindings/models/models.h"
 #include "models/experimental/lightwam/l1ziang-weights.h"
+#include "models/experimental/lightwam/net.h"
 #include "models/experimental/lightwam/policy-net.h"
 #include "models/experimental/lightwam/profile.h"
 #include "models/experimental/lightwam/vae-net.h"
@@ -89,6 +90,36 @@ void bindLightWAM(nb::module_& m)
                           "tapPool0", "tapCompressed0", "tapPool1", "tapCompressed1", "tapPool2", "tapCompressed2",
                           "tapFused", "tapTrunk", "outActions"
                       });
+
+    auto net = nb::class_<lightwam::Net, vai::NeuralNet>(m, "LightWAMNet")
+                   .def(
+                       "__init__",
+                       [](lightwam::Net* self,
+                          vai::Dtype w_default_dtype,
+                          vai::Dtype o_default_dtype,
+                          std::optional<eva::Device> device) {
+                           new (self) lightwam::Net(netConfig(w_default_dtype, o_default_dtype, device),
+                                                    lightwam::ModelConfig::get("libero_10"));
+                       },
+                       nb::arg("w_default_dtype") = vai::Dtype::Fp16,
+                       nb::arg("o_default_dtype") = vai::Dtype::Fp16,
+                       nb::arg("device") = nb::none(),
+                       "Light-WAM from one observation to the action chunk: inImage [1, 3, 224, 448], "
+                       "inContext [128, 4096] and inState [1, 8] to outActions [1, 32, 7].");
+    net.def(
+        "load_weights",
+        [](lightwam::Net& self, const std::string& l1ziang_dir, const std::string& wan_dir) {
+            ensureDirExists("LightWAMNet.load_weights", l1ziang_dir);
+            ensureDirExists("LightWAMNet.load_weights", wan_dir);
+            nb::gil_scoped_release rel;   // parse + upload can take seconds
+            lightwam::wan::loadWeights(self, vai::Checkpoint(wan_dir));
+            lightwam::l1ziang::loadWeights(self, vai::Checkpoint(l1ziang_dir));
+        },
+        nb::arg("l1ziang_dir"),
+        nb::arg("wan_dir"),
+        "Loads both checkpoints: tools/convert_weights.py's output (e.g. data/ckpts/lightwam/l1ziang/libero_10) "
+        "and wan-weights-convertor.py's (data/ckpts/lightwam/wan).");
+    declareBoundaries(net, { "inImage", "inContext", "inState" }, { "outActions" });
 }
 
 }   // namespace pyvai

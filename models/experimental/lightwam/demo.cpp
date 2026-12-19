@@ -1,22 +1,30 @@
 /*=============================================================================
   Written by   hrchung
-  Task         Light-WAM — turns one LIBERO observation's VAE latent, prompt
-               embedding and robot state into a normalized action chunk, timing
-               a few runs: nothing re-records between them.
+  Task         Light-WAM — turns one LIBERO observation (the two cameras' image,
+               the prompt's embedding and the robot state) into a normalized action
+               chunk, timing a few runs: nothing re-records between them.
   Assets       data/ckpts/lightwam/l1ziang/libero_10/model.safetensors
                  from  tools/convert_weights.py (see l1ziang-weights.h)
-               <inputs>.safetensors with inLatent [16, 28, 56], inContext [128, 4096]
-               and inState [1, 8]
-                 from  the original Light-WAM run on one LIBERO observation
-                 (the reference files python/tests/models/lightwam reads hold them)
+               data/ckpts/lightwam/wan/model.safetensors
+                 from  wan-weights-convertor.py (see wan-weights.h)
+               <inputs>.safetensors, one file or several, holding inImage [1, 3, 224, 448],
+               inContext [128, 4096] and inState [1, 8]
+                 from  the original Light-WAM run on one LIBERO observation (the
+                 reference files python/tests/models/lightwam reads hold them: the
+                 image in vae.fp32.safetensors, the rest in policy.fp32.safetensors)
 =============================================================================*/
 
 #include "l1ziang-weights.h"
-#include "policy-net.h"
+#include "net.h"
+#include "wan-weights.h"
 #include "vai/engine/safetensors-parser.h"
 #include "vai/utils/time-checker.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <vector>
 
 using namespace vai;
 namespace lightwam = model::experimental::lightwam;
@@ -26,7 +34,7 @@ int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        printf("usage: %s <inputs.safetensors>   (inLatent, inContext, inState)\n", argv[0]);
+        printf("usage: %s <inputs.safetensors>...   (inImage, inContext, inState, in any of the files)\n", argv[0]);
         return 2;
     }
 
@@ -36,25 +44,40 @@ int main(int argc, char** argv)
 
     // Weights and activations in fp32: fp16 weights crash NVIDIA's shader compiler on
     // SM 12.0 for several of the model's Linear shapes (vAi after 4261cb8).
-    lightwam::PolicyNet net({ .wDefaultDtype = Dtype::Fp32, .oDefaultDtype = Dtype::Fp32 }, modelCfg);
+    lightwam::Net net({ .wDefaultDtype = Dtype::Fp32, .oDefaultDtype = Dtype::Fp32 }, modelCfg);
 
-    // Load weights
+    // Load weights: the VAE from Wan's checkpoint, the rest from Light-WAM's
     printf("Loading weights...\n");
     {
         utils::TimeChecker loadTimer("Weights loaded successfully in {}ms");
+        loadWeights<"wan">(net);
         loadWeights<"l1ziang">(net);
     }
 
-    // The inputs: the observation's VAE latent, the prompt's umT5 embedding (zero-padded
-    // to textLen) and the normalized proprio. Image encoding, the text encoder and the
-    // state normalization run outside the net.
-    printf("Loading inputs: %s\n", argv[1]);
-    const SafetensorsParser inputs(argv[1]);
-    Tensor latent(inputs["inLatent"], Dtype::Fp32);
-    Tensor context(inputs["inContext"], Dtype::Fp32);
-    Tensor state(inputs["inState"], Dtype::Fp32);
+    // The inputs: the cameras' image already flipped, resized, side by side and in [-1, 1];
+    // the prompt's umT5 embedding, zero-padded to textLen; the normalized proprio. That
+    // preprocessing and the text encoder run outside the net.
+    std::vector<std::unique_ptr<SafetensorsParser>> files;
+    for (int i = 1; i < argc; ++i)
+    {
+        printf("Loading inputs: %s\n", argv[i]);
+        files.push_back(std::make_unique<SafetensorsParser>(argv[i]));
+    }
+    auto find = [&files](const std::string& name) -> SafetensorRef {
+        for (const auto& f : files)
+        {
+            const auto names = f->getTensorNames();
+            if (std::find(names.begin(), names.end(), name) != names.end())
+                return (*f)[name];
+        }
+        printf("missing input: %s\n", name.c_str());
+        std::exit(2);
+    };
+    Tensor image(find("inImage"), Dtype::Fp32);
+    Tensor context(find("inContext"), Dtype::Fp32);
+    Tensor state(find("inState"), Dtype::Fp32);
 
-    const TensorDict in = { { "inLatent", latent }, { "inContext", context }, { "inState", state } };
+    const TensorDict in = { { "inImage", image }, { "inContext", context }, { "inState", state } };
     Tensor actions;
 
     // Warm-up: the first run builds the pipelines, uploads the weights and records.
@@ -67,7 +90,7 @@ int main(int argc, char** argv)
     // Rounds: the same inputs, as a control loop feeds a new observation each step.
     for (uint32_t round = 0; round < 3; ++round)
     {
-        utils::TimeChecker roundTimer("▶ Round {}: latent to action chunk in {}ms", round);
+        utils::TimeChecker roundTimer("▶ Round {}: observation to action chunk in {}ms", round);
         net(in, { { "outActions", &actions } });
         net.sync();
     }
@@ -91,6 +114,7 @@ int main(int argc, char** argv)
 
 
 /*
-  Reference: python/tests/models/lightwam/test_policy.py runs the same net on ten
-  LIBERO-10 observations and checks every stage against the PyTorch FP32 run.
+  Reference: python/tests/models/lightwam/test_vae.py and test_policy.py check the
+  VAE and the rest stage by stage against the PyTorch FP32 run on ten LIBERO-10
+  observations; the VAE's latent there is the one the policy reference reads.
 */

@@ -35,7 +35,7 @@ def test_policy_net_builds():
 @pytest.fixture(scope="module")
 def policy(ckpt_dir):
     net = pyvai._pyvai.LightWAMPolicyNet(w_default_dtype=DTYPE, o_default_dtype=DTYPE)
-    net.load_weights(str(ckpt_dir))
+    net.load_weights(str(ckpt_dir / "l1ziang" / "libero_10"))
     return net
 
 

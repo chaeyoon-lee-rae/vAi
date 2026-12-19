@@ -19,5 +19,5 @@ def golden_dir():
 
 @pytest.fixture(scope="session")
 def ckpt_dir():
-    """The converted vAi weights."""
+    """The converted vAi weights' root, data/ckpts/lightwam: l1ziang/libero_10 and wan under it."""
     return _env_dir("LIGHTWAM_CKPT")

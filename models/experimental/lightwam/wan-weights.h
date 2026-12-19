@@ -13,6 +13,7 @@
 #ifndef EXPERIMENTAL_LIGHTWAM_WAN_WEIGHTS_H
 #define EXPERIMENTAL_LIGHTWAM_WAN_WEIGHTS_H
 
+#include "net.h"
 #include "vae-net.h"
 #include "vai/engine/weights.h"
 #include <array>
@@ -153,12 +154,24 @@ inline void loadWeights(VaeNet& net, const vai::Checkpoint& ckpt)
     loadWeights(net.encoder, ckpt);
 }
 
+// Net: the VAE alone; the rest reads l1ziang's checkpoint (l1ziang-weights.h).
+inline void loadWeights(Net& net, const vai::Checkpoint& ckpt)
+{
+    loadWeights(net.vae, ckpt);
+}
+
 }   // namespace model::experimental::lightwam::wan
 
 
 // loadWeights<"wan">(net) — composes the path in Checkpoint and loads it.
 template <>
 inline void loadWeights<"wan", model::experimental::lightwam::VaeNet>(model::experimental::lightwam::VaeNet& net)
+{
+    model::experimental::lightwam::wan::loadWeights(net, vai::Checkpoint(VAI_DATA_DIR "/ckpts/lightwam/wan"));
+}
+
+template <>
+inline void loadWeights<"wan", model::experimental::lightwam::Net>(model::experimental::lightwam::Net& net)
 {
     model::experimental::lightwam::wan::loadWeights(net, vai::Checkpoint(VAI_DATA_DIR "/ckpts/lightwam/wan"));
 }
