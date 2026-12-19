@@ -98,12 +98,14 @@ struct PolicyNet : public vai::NeuralNet
             adapters.emplace_back(group::Adapter::Config{
                 .embedDim = modelCfg.embedDim, .adapterDim = modelCfg.adapterDim, .eps = modelCfg.ditEps });
 
+        const vai::Dtype tapDtype = netCfg.oDefaultDtype;   // a tap leaves its node's dtype as it is
+
         // clang-format off
         input("inContext") - "text"/context;
         input("inState")   - "state"/context;
-        context - output("tapContext");
+        context - output("tapContext", tapDtype);
 
-        input("inLatent") - patchEmbed - output("tapPatch");
+        input("inLatent") - patchEmbed - output("tapPatch", tapDtype);
         // clang-format on
 
         size_t next = 0;                              // the next adapter
@@ -112,12 +114,12 @@ struct PolicyNet : public vai::NeuralNet
         {
             *x - blocks[i].slot("in0");
             context - "context"/blocks[i];
-            blocks[i] - output(twoDigits("tapBlock", i));
+            blocks[i] - output(twoDigits("tapBlock", i), tapDtype);
             x = &blocks[i].slot("out0");
             if (next < adapters.size() && modelCfg.adapterAfter[next] == i)
             {
                 blocks[i] - adapters[next];
-                adapters[next] - output(twoDigits("tapAdapter", i));
+                adapters[next] - output(twoDigits("tapAdapter", i), tapDtype);
                 adapters[next] - ("in" + std::to_string(next)) / head;
                 x = &adapters[next++].slot("out0");
             }
@@ -125,12 +127,12 @@ struct PolicyNet : public vai::NeuralNet
 
         for (size_t l = 0; l < head.layers.size(); ++l)
         {
-            head.layers[l] / "pooled" - output("tapPool" + std::to_string(l));
-            head.layers[l] - output("tapCompressed" + std::to_string(l));
+            head.layers[l] / "pooled" - output("tapPool" + std::to_string(l), tapDtype);
+            head.layers[l] - output("tapCompressed" + std::to_string(l), tapDtype);
         }
         // clang-format off
-        head / "fused" - output("tapFused");
-        head / "trunk" - output("tapTrunk");
+        head / "fused" - output("tapFused", tapDtype);
+        head / "trunk" - output("tapTrunk", tapDtype);
         head - output("outActions");
         // clang-format on
 
