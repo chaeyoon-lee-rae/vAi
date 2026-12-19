@@ -25,6 +25,7 @@ struct ModelConfig
     uint32_t stateDim = 8;          // eef position, axis-angle, two gripper joints
     uint32_t imageHeight = 224;
     uint32_t imageWidth = 448;
+    uint32_t vaeDim = 96;   // the VAE encoder's first width
     uint32_t latentDim = 16;
     uint32_t actionHorizon = 32;
     uint32_t actionDim = 7;
