@@ -1,7 +1,10 @@
 #include "python/bindings/models/models.h"
 #include "models/experimental/lightwam/l1ziang-weights.h"
 #include "models/experimental/lightwam/policy-net.h"
+#include "models/experimental/lightwam/profile.h"
 #include "models/experimental/lightwam/vae-net.h"
+#include "models/experimental/lightwam/wan-weights.h"
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -12,22 +15,43 @@ namespace lightwam = ::model::experimental::lightwam;   // the bindings' short n
 
 void bindLightWAM(nb::module_& m)
 {
-    auto vae = nb::class_<lightwam::VaeNet, vai::NeuralNet>(m, "LightWAMVaeNet")
-                   .def(
-                       "__init__",
-                       [](lightwam::VaeNet* self,
-                          vai::Dtype w_default_dtype,
-                          vai::Dtype o_default_dtype,
-                          std::optional<eva::Device> device) {
-                           new (self) lightwam::VaeNet(
-                               netConfig(w_default_dtype, o_default_dtype, device),
-                               lightwam::ModelConfig::get("libero_10"));
-                       },
-                       nb::arg("w_default_dtype") = vai::Dtype::Fp16,
-                       nb::arg("o_default_dtype") = vai::Dtype::Fp16,
-                       nb::arg("device") = nb::none(),
-                       "Light-WAM's VAE encoder alone: inImage [1, 3, 224, 448] to outLatent [16, 28, 56].");
-    declareBoundaries(vae, {"inImage"}, {"outLatent"});
+    // The size is an argument so that a test without the checkpoint can run a small one.
+    auto vae =
+        nb::class_<lightwam::VaeNet, vai::NeuralNet>(m, "LightWAMVaeNet")
+            .def(
+                "__init__",
+                [](lightwam::VaeNet* self,
+                   uint32_t image_height,
+                   uint32_t image_width,
+                   uint32_t vae_dim,
+                   vai::Dtype w_default_dtype,
+                   vai::Dtype o_default_dtype,
+                   std::optional<eva::Device>
+                       device) {
+                    if (image_height == 0 || image_width == 0 || image_height % 8 != 0 || image_width % 8 != 0)
+                        throw nb::value_error("LightWAMVaeNet: image_height and image_width must be multiples of 8");
+                    lightwam::ModelConfig cfg = lightwam::ModelConfig::get("libero_10");
+                    cfg.imageHeight = image_height;
+                    cfg.imageWidth = image_width;
+                    cfg.vaeDim = vae_dim;
+                    new (self) lightwam::VaeNet(netConfig(w_default_dtype, o_default_dtype, device), cfg);
+                },
+                nb::arg("image_height") = 224u,
+                nb::arg("image_width") = 448u,
+                nb::arg("vae_dim") = 96u,
+                nb::arg("w_default_dtype") = vai::Dtype::Fp16,
+                nb::arg("o_default_dtype") = vai::Dtype::Fp16,
+                nb::arg("device") = nb::none(),
+                "Light-WAM's VAE encoder alone: inImage [1, 3, image_height, image_width] to outLatent "
+                "[16, image_height / 8, image_width / 8].");
+    bindWeightsAndProfile<lightwam::VaeNet>(
+        vae,
+        "LightWAMVaeNet",
+        lightwam::wan::loadWeights,
+        "Load Wan2.1's VAE encoder from a checkpoint folder (data/ckpts/lightwam/wan; the .pth "
+        "converted with models/experimental/lightwam/wan-weights-convertor.py).");
+    declareBoundaries(
+        vae, { "inImage" }, { "tapConvIn", "tapDown0", "tapDown1", "tapDown2", "tapMiddle", "outLatent" });
 
     auto policy = nb::class_<lightwam::PolicyNet, vai::NeuralNet>(m, "LightWAMPolicyNet")
                       .def(

@@ -1,31 +1,11 @@
 """tap_check: the reference check the Light-WAM net tests call, on synthetic arrays."""
 
-import json
-import struct
-
 import numpy as np
 import pytest
 
-from tap_check import check_taps, load_reference, measure
+from tap_check import check_taps, load_reference, measure, write_safetensors
 
 LIMIT = 1e-3
-
-
-def _write_safetensors(path, tensors):
-    """A minimal safetensors file of float32 tensors."""
-    header, offset, blobs = {}, 0, []
-    for name, array in tensors.items():
-        blob = np.ascontiguousarray(array, dtype=np.float32).tobytes()
-        header[name] = {
-            "dtype": "F32",
-            "shape": list(array.shape),
-            "data_offsets": [offset, offset + len(blob)],
-        }
-        offset += len(blob)
-        blobs.append(blob)
-    raw = json.dumps(header).encode()
-    with open(path, "wb") as f:
-        f.write(struct.pack("<Q", len(raw)) + raw + b"".join(blobs))
 
 
 def _taps(rng):
@@ -81,7 +61,7 @@ def test_metrics(rng):
 def test_load_reference_maps_file_keys_to_net_names(tmp_path, rng):
     latent = rng.standard_normal((1, 16, 1, 7, 9)).astype(np.float32)
     path = tmp_path / "tensors.safetensors"
-    _write_safetensors(path, {"vae.latent": latent, "input.image": latent[0, :3, 0]})
+    write_safetensors(path, {"vae.latent": latent, "input.image": latent[0, :3, 0]})
     want = load_reference(path, {"outLatent": "vae.latent"})
     assert list(want) == ["outLatent"]
     np.testing.assert_array_equal(want["outLatent"], latent)

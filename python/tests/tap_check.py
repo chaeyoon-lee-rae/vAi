@@ -10,9 +10,29 @@ A tap passes when its relative error, max |got - want| over max |want|, is finit
 within the tap's limit, as models/experimental/lightwam/demo.cpp judges it.
 """
 
+import json
+import struct
+
 import numpy as np
 
 import pyvai
+
+
+def write_safetensors(path, tensors):
+    """A minimal safetensors file of float32 tensors."""
+    header, offset, blobs = {}, 0, []
+    for name, array in tensors.items():
+        blob = np.ascontiguousarray(array, dtype=np.float32).tobytes()
+        header[name] = {
+            "dtype": "F32",
+            "shape": list(array.shape),
+            "data_offsets": [offset, offset + len(blob)],
+        }
+        offset += len(blob)
+        blobs.append(blob)
+    raw = json.dumps(header).encode()
+    with open(path, "wb") as f:
+        f.write(struct.pack("<Q", len(raw)) + raw + b"".join(blobs))
 
 
 def load_reference(path, names=None):
